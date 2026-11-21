@@ -1,3 +1,5 @@
+ProjectPlan.md
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -221,3 +223,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# MNIST downloads (fetched by lsi/data.py)
+data/
