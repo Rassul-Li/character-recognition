@@ -226,3 +226,6 @@ __marimo__/
 
 # MNIST downloads (fetched by lsi/data.py)
 data/
+
+# Trained filter banks
+checkpoints/

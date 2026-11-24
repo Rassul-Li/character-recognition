@@ -184,6 +184,14 @@ def train_val_split(x: np.ndarray, y: np.ndarray, n_val: int, seed: int = 0):
     return Split(x[train_idx], y[train_idx]), Split(x[val_idx], y[val_idx])
 
 
+def _to_canvas(images_u8: np.ndarray, canvas: int, chunk: int = 10000) -> np.ndarray:
+    """normalize + embed_on_canvas, written straight into one float32 array, in chunks."""
+    out = np.empty(images_u8.shape[:-2] + (canvas, canvas), dtype=np.float32)
+    for i in range(0, len(images_u8), chunk):
+        out[i : i + chunk] = embed_on_canvas(normalize(images_u8[i : i + chunk]), canvas)
+    return out
+
+
 def load_dataset(
     canvas: int = 48,
     n_val: int = 5000,
@@ -197,11 +205,13 @@ def load_dataset(
     The official 10k test set is the test split.
     """
     raw = load_mnist_raw(root, download=download)
-    x_train = embed_on_canvas(normalize(raw["train_images"]), canvas)
-    x_test = embed_on_canvas(normalize(raw["test_images"]), canvas)
-    y_train = raw["train_labels"].astype(np.int64)
+    # Split the compact uint8 images first, then build each float canvas once.
+    # This keeps peak memory close to the size of the final arrays.
+    train_u8, val_u8 = train_val_split(raw["train_images"], raw["train_labels"].astype(np.int64), n_val, seed)
+    train = Split(_to_canvas(train_u8.x, canvas), train_u8.y)
+    val = Split(_to_canvas(val_u8.x, canvas), val_u8.y)
+    x_test = _to_canvas(raw["test_images"], canvas)
     y_test = raw["test_labels"].astype(np.int64)
-    train, val = train_val_split(x_train, y_train, n_val, seed)
     return MNISTData(train=train, val=val, test=Split(x_test, y_test), canvas=canvas)
 
 
