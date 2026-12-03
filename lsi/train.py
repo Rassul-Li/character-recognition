@@ -1,6 +1,7 @@
 """Training loop: mini-batch SGD with momentum, L2 weight decay, a cosine
 learning-rate schedule, and checkpointing of the best filters (by validation
-accuracy) as .npz.
+accuracy) as .npz. For the "max" read-out the filters are re-centered in the
+kernel after every epoch (see LSIFilterBank.recenter for why).
 
 Training a conv layer is choosing impulse responses: each step moves h_k along
 the negative gradient, which is a weighted sum of input patches (see model.py).
@@ -27,6 +28,7 @@ class TrainConfig:
     momentum: float = 0.9
     weight_decay: float = 1e-4
     seed: int = 0
+    recenter: bool = True           # "max" only: re-center filters in the kernel after every epoch
 
 
 def cosine_lr(step: int, total: int, lr: float, lr_min: float) -> float:
@@ -76,6 +78,9 @@ def train(model: LSIFilterBank, train_split, val_split, config: TrainConfig,
             correct += int((s.argmax(axis=1) == y).sum())
             seen += len(idx)
             step += 1
+
+        if config.recenter and model.readout == "max":
+            model.recenter(vh)          # shift the momentum with the filters
 
         val_acc = model.accuracy(val_split.x, val_split.y)
         secs = time.perf_counter() - t0

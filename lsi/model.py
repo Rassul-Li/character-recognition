@@ -32,6 +32,14 @@ Gradients are derived by hand (no autograd). With g = dL/ds:
 where (m*, n*) is the sampled location: the fixed center for "center", and
 the location of the peak of y_k for "max". The second case is a subgradient of
 the max, the same rule max-pooling uses in a CNN.
+
+Centering ("max" only). Translating the pattern inside h_k does not change s_k
+under the max read-out: the peak just moves with it. So the loss has no
+preference for where in the kernel a pattern sits. Each pattern forms wherever
+the early peaks landed, drifts, and loses whatever crosses the kernel border.
+`recenter()` shifts every filter so its energy centroid sits at the kernel
+center. That leaves the scores unchanged (up to the cropped-off border content)
+and is applied after every training epoch (TrainConfig.recenter).
 """
 
 from __future__ import annotations
@@ -191,6 +199,29 @@ class LSIFilterBank:
             dh = dh + weight_decay * self.h
         return loss, dh, db
 
+    # ---- centering -------------------------------------------------------
+
+    def recenter(self, *like: np.ndarray) -> np.ndarray:
+        """Shift each h_k (in place, integer shift, zero fill) so that its energy
+        centroid sits at the kernel center. Arrays in `like` with h's shape (e.g. the
+        momentum buffer) get the same shifts, so the optimizer state stays aligned.
+
+        Only meaningful for the "max" read-out (see module doc). For "center" the
+        position of the pattern is part of the model, so this raises.
+        Returns the applied shifts, shape (K, 2) as (rows, cols).
+        """
+        if self.readout != "max":
+            raise ValueError("recenter() only applies to the 'max' read-out")
+        e = self.h.astype(np.float64) ** 2
+        tot = e.sum(axis=(1, 2)) + 1e-30
+        r = (e.sum(axis=2) * np.arange(self.kh)).sum(axis=1) / tot
+        c = (e.sum(axis=1) * np.arange(self.kw)).sum(axis=1) / tot
+        shifts = np.stack([np.rint((self.kh - 1) / 2 - r), np.rint((self.kw - 1) / 2 - c)], axis=1).astype(int)
+        for a in (self.h, *like):
+            for k, (dr, dc) in enumerate(shifts):
+                a[k] = _shift2d(a[k], dr, dc)
+        return shifts
+
     # ---- persistence -----------------------------------------------------
 
     def save(self, path: str, **extra) -> None:
@@ -227,6 +258,15 @@ class LSIFilterBank:
     def __repr__(self) -> str:
         return (f"LSIFilterBank(K={self.n_classes}, kernel={self.kh}x{self.kw}, "
                 f"canvas={self.H}x{self.W}, readout={self.readout!r}, mode={self.mode!r})")
+
+
+def _shift2d(a: np.ndarray, dr: int, dc: int) -> np.ndarray:
+    """Translate a 2D array by (dr, dc) pixels, zero fill."""
+    out = np.zeros_like(a)
+    H, W = a.shape
+    out[max(dr, 0) : H + min(dr, 0), max(dc, 0) : W + min(dc, 0)] = \
+        a[max(-dr, 0) : H + min(-dr, 0), max(-dc, 0) : W + min(-dc, 0)]
+    return out
 
 
 def _pair(v) -> tuple[int, int]:

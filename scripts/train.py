@@ -3,6 +3,7 @@
     python scripts/train.py --readout max                 # -> checkpoints/max.npz
     python scripts/train.py --readout center              # -> checkpoints/center.npz
     python scripts/train.py --readout max --kernel 14     # -> checkpoints/max_k14.npz
+    python scripts/train.py --readout max --no-recenter   # old behaviour: filters may drift
 
 The checkpoint holds the best-by-validation filters, the training config, the
 per-epoch history and the final test accuracy.
@@ -40,11 +41,14 @@ def main(argv=None):
     p.add_argument("--momentum", type=float, default=d.momentum)
     p.add_argument("--weight-decay", type=float, default=d.weight_decay)
     p.add_argument("--seed", type=int, default=d.seed)
+    p.add_argument("--no-recenter", dest="recenter", action="store_false",
+                   help="max read-out: don't re-center the filters after each epoch")
     p.add_argument("--out", help="checkpoint path (default: checkpoints/<readout>[_k<kernel>].npz)")
     args = p.parse_args(argv)
 
     config = TrainConfig(epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
-                         momentum=args.momentum, weight_decay=args.weight_decay, seed=args.seed)
+                         momentum=args.momentum, weight_decay=args.weight_decay, seed=args.seed,
+                         recenter=args.recenter)
     out = args.out or default_path(args.readout, args.kernel)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
 
